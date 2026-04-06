@@ -1,0 +1,207 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MusicGPT API",
+    "version": "1.0.0",
+    "description": "Auth, generation pipeline, search, and cached directory endpoints."
+  },
+  "servers": [{ "url": "/", "description": "Next.js app (same origin)" }],
+  "tags": [
+    { "name": "Auth" },
+    { "name": "Prompts" },
+    { "name": "Search" },
+    { "name": "Directory" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "email": { "type": "string" },
+          "displayName": { "type": "string", "nullable": true },
+          "tier": { "type": "string", "enum": ["FREE", "PAID"] }
+        }
+      },
+      "Prompt": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "PROCESSING", "COMPLETED", "FAILED"]
+          },
+          "error": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "audio": { "type": "object", "nullable": true }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Register",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string", "minLength": 8 },
+                  "displayName": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accessToken": { "type": "string" },
+                    "refreshToken": { "type": "string" },
+                    "user": { "$ref": "#/components/schemas/User" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string" },
+                  "password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Rotate refresh token",
+        "description": "Send refresh token via httpOnly cookie or JSON body.",
+        "responses": { "200": { "description": "New access + refresh" } }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Logout (revoke refresh, blacklist access jti)",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/prompts": {
+      "get": {
+        "tags": ["Prompts"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "List my prompts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "default": 20 }
+          }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Prompts"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "Create PENDING prompt (rate limited)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": { "text": { "type": "string", "maxLength": 2000 } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Created" },
+          "429": { "description": "Rate limited" }
+        }
+      }
+    },
+    "/api/prompts/{id}": {
+      "get": {
+        "tags": ["Prompts"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "Get prompt",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "OK" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "tags": ["Search"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "Unified search (users + audio)",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Weighted, paginated hits" } }
+      }
+    },
+    "/api/audio": {
+      "get": {
+        "tags": ["Directory"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "My audio (Redis cached ~60s)",
+        "parameters": [
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": ["Directory"],
+        "security": [{ "bearerAuth": [] }],
+        "summary": "User directory (Redis cached ~60s)",
+        "parameters": [
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}
